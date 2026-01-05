@@ -648,7 +648,7 @@ class ValetudoMapCard extends HTMLElement {
                         action: "more-info",
                     }
                 };
-                this.addHassActionToHTMLElementEvent(statusInfo, "click", "tap", actionConfig);
+                this.addHassActionEventListenerToHTMLElement(statusInfo, "click", "tap", actionConfig);
             }
 
             this.infoBox.appendChild(statusInfo);
@@ -678,7 +678,7 @@ class ValetudoMapCard extends HTMLElement {
                                 action: "more-info",
                             }
                         };
-                        this.addHassActionToHTMLElementEvent(batteryData, "click", "tap", actionConfig);
+                        this.addHassActionEventListenerToHTMLElement(batteryData, "click", "tap", actionConfig);
                     }
                 }
 
@@ -1107,7 +1107,7 @@ class ValetudoMapCard extends HTMLElement {
           height: 24px;
         }
         .clickable {
-        cursor: pointer;
+          cursor: pointer;
         }
       `;
 
@@ -1121,7 +1121,7 @@ class ValetudoMapCard extends HTMLElement {
         }
     }
 
-    addHassActionToHTMLElementEvent(elem: HTMLElement, eventType: string, hassAction: string, actionConfig: Object) {
+    addHassActionEventListenerToHTMLElement(elem: HTMLElement, eventType: string, hassAction: string, actionConfig: Object) {
         if(!elem || !eventType?.length || !hassAction?.length || !actionConfig) {
             return;
         }
