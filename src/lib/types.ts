@@ -50,8 +50,12 @@ export interface Configuration {
     show_segments: boolean;
 
     // Info show settings
-    show_status: boolean;
     show_battery_level: boolean;
+    show_status: boolean;
+
+    // Info clickable settings
+    battery_level_clickable: boolean;
+    status_clickable: boolean;
 
     // Show button settings
     show_start_button: boolean;

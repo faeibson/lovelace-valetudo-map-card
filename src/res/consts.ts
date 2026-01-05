@@ -25,8 +25,12 @@ export const DEFAULT_CARD_CONFIG = Object.freeze({
     show_segments: true,
 
     // Info show settings
-    show_status: true,
     show_battery_level: true,
+    show_status: true,
+
+    // Info clickable settings
+    battery_level_clickable: true,
+    status_clickable: true,
 
     // Show button settings
     show_start_button: true,
@@ -63,6 +67,11 @@ export const DEFAULT_CARD_CONFIG = Object.freeze({
         "#DF5618",
         "#F7C841",
     ],
+
+    // Icon settings
+    dock_icon: "mdi:flash",
+    vacuum_icon: "mdi:robot-vacuum",
+    goto_target_icon: "mdi:pin",
 
     // Crop settings
     min_height: 0

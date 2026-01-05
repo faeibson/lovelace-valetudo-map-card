@@ -99,12 +99,20 @@ class ValetudoMapCard extends HTMLElement {
         return "camera." + vacuum_name + "_map_data";
     }
 
+    getVacuumBatteryEntityName(vacuum_name: string) {
+        return "sensor." + vacuum_name + "_battery_level";
+    }
+
     getVacuumEntityName(vacuum_name: string) {
         return "vacuum." + vacuum_name;
     }
 
     getMapEntity(vacuum_name: string) {
         return this._hass.states[this.getMapEntityName(vacuum_name)];
+    }
+
+    getVacuumBatteryEntity(vacuum_name: string) {
+        return this._hass.states[this.getVacuumBatteryEntityName(vacuum_name)];
     }
 
     getVacuumEntity(vacuum_name: string) {
@@ -293,7 +301,7 @@ class ValetudoMapCard extends HTMLElement {
         let chargerInfo = this.getChargerInfo(attributes);
         if (this._config.show_dock && chargerInfo) {
             chargerHTML.style.position = "absolute"; // Needed in Home Assistant 0.110.0 and up
-            chargerHTML.icon = this._config.dock_icon || "mdi:flash";
+            chargerHTML.icon = this._config.dock_icon;
             chargerHTML.style.left = `${Math.floor(chargerInfo[0] / widthScale) - objectLeftOffset - mapLeftOffset - (12 * this._config.icon_scale)}px`;
             chargerHTML.style.top = `${Math.floor(chargerInfo[1] / heightScale) - objectTopOffset - mapTopOffset - (12 * this._config.icon_scale)}px`;
             chargerHTML.style.color = chargerColor;
@@ -320,7 +328,7 @@ class ValetudoMapCard extends HTMLElement {
         if (this._config.show_vacuum && robotInfo) {
             this.lastValidRobotInfo = robotInfo;
             vacuumHTML.style.position = "absolute"; // Needed in Home Assistant 0.110.0 and up
-            vacuumHTML.icon = this._config.vacuum_icon || "mdi:robot-vacuum";
+            vacuumHTML.icon = this._config.vacuum_icon;
             vacuumHTML.style.color = vacuumColor;
             vacuumHTML.style.left = `${Math.floor(robotInfo[0] / widthScale) - objectLeftOffset - mapLeftOffset - (12 * this._config.icon_scale)}px`;
             vacuumHTML.style.top = `${Math.floor(robotInfo[1] / heightScale) - objectTopOffset - mapTopOffset - (12 * this._config.icon_scale)}px`;
@@ -334,7 +342,7 @@ class ValetudoMapCard extends HTMLElement {
         let goToInfo = this.getGoToInfo(attributes);
         if (this._config.show_goto_target && goToInfo) {
             goToTargetHTML.style.position = "absolute"; // Needed in Home Assistant 0.110.0 and up
-            goToTargetHTML.icon = this._config.goto_target_icon || "mdi:pin";
+            goToTargetHTML.icon = this._config.goto_target_icon;
             goToTargetHTML.style.left = `${Math.floor(goToInfo[0] / widthScale) - objectLeftOffset - mapLeftOffset - (12 * this._config.icon_scale)}px`;
             goToTargetHTML.style.top = `${Math.floor(goToInfo[1] / heightScale) - objectTopOffset - mapTopOffset - (22 * this._config.icon_scale)}px`;
             goToTargetHTML.style.color = gotoTargetColor;
@@ -622,30 +630,60 @@ class ValetudoMapCard extends HTMLElement {
         }
     }
 
-    drawControls(infoEntity: HassEntity) {
+    drawControls(infoEntity: HassEntity, batteryEntity?: HassEntity) {
     // Start drawing controls
         this.drawingControls = true;
 
         this.infoBox = document.createElement("div");
         this.infoBox.classList.add("flex-box");
 
-        if (infoEntity && infoEntity.state && this._config.show_status) {
+        if (infoEntity?.state && this._config.show_status) {
             const statusInfo = document.createElement("p");
             statusInfo.innerHTML = infoEntity.state[0].toUpperCase() + infoEntity.state.substring(1);
+
+            if(this._config.status_clickable) {
+                const actionConfig = {
+                    entity: infoEntity.entity_id,
+                    tap_action: {
+                        action: "more-info",
+                    }
+                };
+                this.addHassActionToHTMLElementEvent(statusInfo, "click", "tap", actionConfig);
+            }
+
             this.infoBox.appendChild(statusInfo);
         }
 
-        if (infoEntity && infoEntity.attributes && infoEntity.attributes.battery_icon && infoEntity.attributes.battery_level && this._config.show_battery_level) {
-            const batteryData = document.createElement("div");
-            batteryData.style.display = "flex";
-            batteryData.style.alignItems = "center";
-            const batteryIcon = document.createElement("ha-icon");
-            const batteryText = document.createElement("span");
-            batteryIcon.icon = infoEntity.attributes.battery_icon;
-            batteryText.innerHTML = " " + infoEntity.attributes.battery_level + " %";
-            batteryData.appendChild(batteryIcon);
-            batteryData.appendChild(batteryText);
-            this.infoBox.appendChild(batteryData);
+        if(this._config.show_battery_level) {
+            let haBatteryIcon = infoEntity?.attributes?.battery_icon ?? batteryEntity?.attributes?.icon;
+            let haBatteryLevel = infoEntity?.attributes?.battery_level ?? batteryEntity?.state;
+
+            if (haBatteryIcon !== undefined && haBatteryLevel !== undefined) {
+                const batteryData = document.createElement("div");
+                batteryData.style.display = "flex";
+                batteryData.style.alignItems = "center";
+                const batteryIcon = document.createElement("ha-icon");
+                const batteryText = document.createElement("span");
+                batteryIcon.icon = haBatteryIcon;
+                batteryText.innerHTML = " " + haBatteryLevel + " %";
+                batteryData.appendChild(batteryIcon);
+                batteryData.appendChild(batteryText);
+
+                if(this._config.battery_level_clickable) {
+                    let entity_id = batteryEntity?.entity_id ?? infoEntity?.entity_id;
+                    if(entity_id) {
+                        const actionConfig = {
+                            entity: entity_id,
+                            tap_action: {
+                                action: "more-info",
+                            }
+                        };
+                        this.addHassActionToHTMLElementEvent(batteryData, "click", "tap", actionConfig);
+                    }
+                }
+
+                this.infoBox.appendChild(batteryData);
+            }
         }
 
         this.controlFlexBox = document.createElement("div");
@@ -773,7 +811,6 @@ class ValetudoMapCard extends HTMLElement {
         if (typeof this._config.vacuum === "string") {
             this._config.vacuum = this._config.vacuum.toLowerCase();
         }
-
 
         /* More default stuff */
 
@@ -934,7 +971,7 @@ class ValetudoMapCard extends HTMLElement {
             canDrawMap = true;
         }
 
-        if (!infoEntity || infoEntity["state"] === "unavailable" || !infoEntity.attributes) {
+        if (!infoEntity?.attributes || infoEntity?.state === "unavailable") {
             canDrawControls = false;
             // Reset last-updated to redraw as soon as element becomes available
             this.lastUpdatedControls = "";
@@ -1069,13 +1106,42 @@ class ValetudoMapCard extends HTMLElement {
           width: 24px;
           height: 24px;
         }
+        .clickable {
+        cursor: pointer;
+        }
       `;
 
-            let infoEntity = this.getVacuumEntity(this._config.vacuum);
             if (this.shouldDrawControls(infoEntity)) {
-                this.drawControls(infoEntity);
+                let batteryEntity;
+                if(infoEntity?.attributes?.battery_level === undefined && infoEntity?.attributes?.battery_icon === undefined) {
+                    batteryEntity = this.getVacuumBatteryEntity(this._config.vacuum);
+                }
+                this.drawControls(infoEntity, batteryEntity);
             }
         }
+    }
+
+    addHassActionToHTMLElementEvent(elem: HTMLElement, eventType: string, hassAction: string, actionConfig: Object) {
+        if(!elem || !eventType?.length || !hassAction?.length || !actionConfig) {
+            return;
+        }
+
+        elem.addEventListener(eventType, (event) => {
+            const tapEvent = new Event("hass-action", {
+                bubbles: true,
+                composed: true,
+            });
+
+            //@ts-ignore
+            tapEvent.detail = {
+                config: actionConfig,
+                action: hassAction,
+            };
+            this.dispatchEvent(tapEvent);
+        });
+        if(!elem.classList.contains("clickable")) {
+            elem.classList.add("clickable");
+        };
     }
 
     // noinspection JSUnusedGlobalSymbols
