@@ -123,8 +123,16 @@ class ValetudoMapCard extends HTMLElement {
         return !this.drawingMap;
     }
 
-    shouldDrawControls(state: HassEntity) {
-        return !this.drawingControls && this.lastUpdatedControls !== state.last_updated;
+    getControlsFingerprint(infoEntity?: HassEntity, batteryEntity?: HassEntity) {
+        // The battery level may live in a separate sensor entity, so changes of that
+        // entity have to be part of the fingerprint as well - otherwise the controls
+        // (and with them the battery indicator) would never be redrawn.
+        return `${infoEntity?.last_updated ?? ""}|${batteryEntity?.last_updated ?? ""}`;
+    }
+
+    shouldDrawControls(state: HassEntity, batteryEntity?: HassEntity) {
+        return !this.drawingControls &&
+            this.lastUpdatedControls !== this.getControlsFingerprint(state, batteryEntity);
     }
 
     calculateColor(container: Element, ...colors: (string | undefined)[]) {
@@ -630,6 +638,23 @@ class ValetudoMapCard extends HTMLElement {
         }
     }
 
+    getBatteryIcon(batteryLevel: number) {
+        // Mirrors the icon Home Assistant derives for batteries
+        // (icon_for_battery_level), because battery sensors usually do not
+        // expose an explicit icon attribute but only a device class
+        if (batteryLevel >= 95) {
+            return "mdi:battery";
+        }
+
+        for (const threshold of [90, 80, 70, 60, 50, 40, 30, 20, 10]) {
+            if (batteryLevel >= threshold) {
+                return `mdi:battery-${threshold}`;
+            }
+        }
+
+        return "mdi:battery-outline";
+    }
+
     drawControls(infoEntity: HassEntity, batteryEntity?: HassEntity) {
     // Start drawing controls
         this.drawingControls = true;
@@ -655,17 +680,27 @@ class ValetudoMapCard extends HTMLElement {
         }
 
         if(this._config.show_battery_level) {
-            let haBatteryIcon = infoEntity?.attributes?.battery_icon ?? batteryEntity?.attributes?.icon;
-            let haBatteryLevel = infoEntity?.attributes?.battery_level ?? batteryEntity?.state;
+            const haBatteryLevel = infoEntity?.attributes?.battery_level ?? batteryEntity?.state;
+            const batteryLevel = Number(haBatteryLevel);
+            const hasValidBatteryLevel = haBatteryLevel !== undefined &&
+                haBatteryLevel !== null &&
+                haBatteryLevel !== "" &&
+                !isNaN(batteryLevel);
 
-            if (haBatteryIcon !== undefined && haBatteryLevel !== undefined) {
+            if (hasValidBatteryLevel) {
+                // Battery sensors usually only have a device class but no icon attribute,
+                // so derive the icon from the level in that case
+                const haBatteryIcon = infoEntity?.attributes?.battery_icon ??
+                    batteryEntity?.attributes?.icon ??
+                    this.getBatteryIcon(batteryLevel);
+
                 const batteryData = document.createElement("div");
                 batteryData.style.display = "flex";
                 batteryData.style.alignItems = "center";
                 const batteryIcon = document.createElement("ha-icon");
                 const batteryText = document.createElement("span");
                 batteryIcon.icon = haBatteryIcon;
-                batteryText.innerHTML = " " + haBatteryLevel + " %";
+                batteryText.textContent = " " + batteryLevel + " %";
                 batteryData.appendChild(batteryIcon);
                 batteryData.appendChild(batteryText);
 
@@ -796,7 +831,7 @@ class ValetudoMapCard extends HTMLElement {
         this.controlContainer.append(this.customControlFlexBox);
 
         // Done drawing controls
-        this.lastUpdatedControls = infoEntity.last_updated;
+        this.lastUpdatedControls = this.getControlsFingerprint(infoEntity, batteryEntity);
         this.drawingControls = false;
     }
 
@@ -892,12 +927,22 @@ class ValetudoMapCard extends HTMLElement {
             }
         } else {
             this.clearContainer(this.mapContainer);
-            this.clearContainer(this.controlContainer);
+
+            // Force a single redraw of the controls as soon as the map entity is gone
+            if (this.controlContainer.childElementCount > 0) {
+                this.clearContainer(this.controlContainer);
+                this.lastUpdatedControls = "";
+            }
 
             this.entityWarning1.textContent = `Entity not available: ${this.getMapEntityName(this._config.vacuum)}`;
             this.entityWarning1.style.display = "block";
             this.entityWarning2.style.display = "none";
         }
+
+        // Update status and controls right away instead of waiting for the next map poll.
+        // Otherwise the battery level (which may come from a separate battery sensor)
+        // would not be updated in real-time.
+        this.updateControls();
     }
 
     async loadImageAndExtractMapData(url: string): Promise<RawMapData | null> {
@@ -962,19 +1007,10 @@ class ValetudoMapCard extends HTMLElement {
 
 
     handleDrawing(hass: HomeAssistant, mapEntity: HassEntity, attributes: RawMapData) {
-        let infoEntity = this.getVacuumEntity(this._config.vacuum);
-
         let canDrawMap = false;
-        let canDrawControls = true;
 
         if (attributes.__class === "ValetudoMap") {
             canDrawMap = true;
-        }
-
-        if (!infoEntity?.attributes || infoEntity?.state === "unavailable") {
-            canDrawControls = false;
-            // Reset last-updated to redraw as soon as element becomes available
-            this.lastUpdatedControls = "";
         }
 
         // Remove the map
@@ -988,17 +1024,7 @@ class ValetudoMapCard extends HTMLElement {
             this.entityWarning1.style.display = "none";
         }
 
-        if (!canDrawControls) {
-            // Remove the controls
-            this.controlContainer.style.display = "none";
-
-            // Show the warning
-            this.entityWarning2.textContent = `Entity not available: ${this.getVacuumEntityName(this._config.vacuum)}`;
-            this.entityWarning2.style.display = "block";
-        } else {
-            this.entityWarning2.style.display = "none";
-            this.controlContainer.style.display = "block";
-        }
+        this.updateControls();
 
         if (canDrawMap) {
             // Calculate map height and width
@@ -1086,10 +1112,31 @@ class ValetudoMapCard extends HTMLElement {
             }
         }
 
-        // Draw status and controls
-        if (canDrawControls) {
-            // Set control container CSS
-            this.controlContainerStyle.textContent = `
+    }
+
+    updateControls() {
+        const infoEntity = this.getVacuumEntity(this._config.vacuum);
+        const canDrawControls = Boolean(infoEntity?.attributes) && infoEntity?.state !== "unavailable";
+
+        if (!canDrawControls) {
+            // Remove the controls
+            this.controlContainer.style.display = "none";
+
+            // Show the warning
+            this.entityWarning2.textContent = `Entity not available: ${this.getVacuumEntityName(this._config.vacuum)}`;
+            this.entityWarning2.style.display = "block";
+
+            // Reset last-updated to redraw as soon as element becomes available
+            this.lastUpdatedControls = "";
+
+            return;
+        }
+
+        this.entityWarning2.style.display = "none";
+        this.controlContainer.style.display = "block";
+
+        // Set control container CSS
+        this.controlContainerStyle.textContent = `
         .flex-box {
           display: flex;
           justify-content: space-evenly;
@@ -1111,13 +1158,13 @@ class ValetudoMapCard extends HTMLElement {
         }
       `;
 
-            if (this.shouldDrawControls(infoEntity)) {
-                let batteryEntity;
-                if(infoEntity?.attributes?.battery_level === undefined && infoEntity?.attributes?.battery_icon === undefined) {
-                    batteryEntity = this.getVacuumBatteryEntity(this._config.vacuum);
-                }
-                this.drawControls(infoEntity, batteryEntity);
-            }
+        let batteryEntity;
+        if(infoEntity?.attributes?.battery_level === undefined && infoEntity?.attributes?.battery_icon === undefined) {
+            batteryEntity = this.getVacuumBatteryEntity(this._config.vacuum);
+        }
+
+        if (this.shouldDrawControls(infoEntity, batteryEntity)) {
+            this.drawControls(infoEntity, batteryEntity);
         }
     }
 
